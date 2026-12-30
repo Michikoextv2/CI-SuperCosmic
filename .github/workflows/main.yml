@@ -181,6 +181,7 @@ jobs:
     outputs:
       date_tag:       ${{ steps.meta.outputs.date_tag }}
       short_sha:      ${{ steps.meta.outputs.short_sha }}
+      kernel_sha:     ${{ steps.kernel_commit.outputs.kernel_sha }}
       build_duration: ${{ steps.meta.outputs.build_duration }}
 
     env:
@@ -221,11 +222,21 @@ jobs:
       - name: Checkout kernel source
         uses: actions/checkout@v4
         with:
-          repository: Fox-Prjkt/android_kernel_xiaomi_surya
+          repository: Fox-Prjkt/android_kernel_xiaomi-surya
           ref: lineage-24.0
           token: ${{ secrets.GH_PAT }}
           fetch-depth: 5
           path: kernel-source
+
+      # --------------------------------------------------------------------
+      # 1.1. Resolve upstream kernel commit
+      # --------------------------------------------------------------------
+      - name: Resolve upstream kernel commit
+        id: kernel_commit
+        run: |
+          KERNEL_SHA=$(git -C "$KERNEL_DIR" rev-parse HEAD)
+          echo "KERNEL_SHA=${KERNEL_SHA}" >> "$GITHUB_ENV"
+          echo "kernel_sha=${KERNEL_SHA}" >> "$GITHUB_OUTPUT"
 
       # --------------------------------------------------------------------
       # 1.5. Implant NoMount
@@ -354,7 +365,7 @@ jobs:
         id: meta
         run: |
           DATE_TAG=$(TZ=Asia/Jakarta date +%d%m%Y)
-          SHORT_SHA=$(git -C "$KERNEL_DIR" rev-parse --short=7 HEAD)
+          SHORT_SHA="${KERNEL_SHA:0:7}"
 
           if [[ "$ENABLE_KERNELSU" == "true" ]]; then
             VARIANT_DISPLAY="KernelSU"
@@ -802,15 +813,17 @@ jobs:
       # 4. Checkout kernel source (for commit log only, shallow)
       # --------------------------------------------------------------------
       - name: Checkout kernel source for commit log
+        env:
+          KERNEL_SHA: ${{ needs.build.outputs.kernel_sha }}
         run: |
           git config --global credential.helper store
           echo "https://x-access-token:${{ secrets.GH_PAT }}@github.com" \
             > ~/.git-credentials
-          git clone --depth=6 --no-checkout \
-            https://github.com/Fox-Prjkt/android_kernel_xiaomi_surya.git \
+          git clone --depth=1 --no-checkout \
+            https://github.com/Fox-Prjkt/android_kernel_xiaomi-surya.git \
             kernel-log
           cd kernel-log
-          git fetch origin lineage-24.0
+          git fetch --depth=6 origin "$KERNEL_SHA"
           git checkout FETCH_HEAD
 
       # --------------------------------------------------------------------
